@@ -67,7 +67,9 @@ button.icon{border:0;background:none;color:var(--ink);font:inherit;padding:6px 8
 .totals{position:sticky;top:64px;z-index:4}
 .sheet-bg{position:fixed;inset:0;background:rgba(0,0,0,.35);z-index:20;display:flex;align-items:flex-end;justify-content:center}
 .sheet{background:var(--bg);width:100%;max-width:760px;max-height:92vh;overflow:auto;border-radius:18px 18px 0 0;padding:14px 14px calc(18px + env(safe-area-inset-bottom))}
-.sheet .grip{width:40px;height:4px;border-radius:2px;background:var(--line);margin:0 auto 10px}
+.sheet .grip{width:40px;height:4px;border-radius:2px;background:var(--line);margin:0 auto}
+.sheet-top{position:relative;height:22px;margin-bottom:4px}
+.sheet-x{position:absolute;right:-6px;top:-8px;font-size:20px;width:44px;height:44px;color:var(--muted)}
 .sheet h2{margin:4px 0 8px;font-size:18px}
 .grid2{display:grid;grid-template-columns:1fr 1fr;gap:8px}
 .kv{display:grid;grid-template-columns:auto 1fr;gap:4px 12px;font-size:14px}
@@ -154,8 +156,8 @@ function fodmapCheck(items){
   Object.entries(agg).forEach(([pn,a])=>{
     const p=pm[pn]; if(!p) return;
     const label=[...a.names][0];
-    if(p.s==="High"){ issues.push({bad:true, t:`${label}: High – unikać`}); }
-    else if(p.low && a.g>p.low+0.5){ issues.push({bad:p.s!=="Low"||a.g>p.low*1.5, t:`${label}: ${fmt(a.g)} g, limit ${fmt(p.low)} g`}); }
+    if(p.s==="High"){ issues.push({bad:true, t:`${label}: High – unikać${label!==pn?` (wg: ${pn})`:""}`}); }
+    else if(p.low && a.g>p.low+0.5){ issues.push({bad:p.s!=="Low"||a.g>p.low*1.5, t:`${label}: ${fmt(a.g)} g, limit ${fmt(p.low)} g${label!==pn?` (wg: ${pn})`:""}`}); }
     else if(p.s==="Medium" && !p.low){ issues.push({bad:false, t:`${label}: Medium – mała porcja`}); }
     if(p.low && p.s!=="Bez FODMAP"){ const ratio=a.g/p.low;
       groupsOf(p).forEach(g=>{ (groups[g]=groups[g]||[]).push({label,ratio}); }); }
@@ -163,7 +165,7 @@ function fodmapCheck(items){
   Object.entries(groups).forEach(([g,arr])=>{
     // Monash: kilka porcji „low” w jednym posiłku jest zwykle OK. Ostrzegamy dopiero, gdy grupa sumuje się do ponad 2 pełnych limitów.
     const sig=arr.filter(x=>x.ratio>=0.5); const sum=arr.reduce((s,x)=>s+x.ratio,0);
-    if(sig.length>=2 && sum>2.0) issues.push({bad:false, stack:true, t:`Dużo ${g} naraz: ${sig.map(x=>x.label).join(", ")} – razem ok. ${Math.round(sum*100)}% pojedynczego limitu`});
+    if(sig.length>=2 && sum>2.0) issues.push({bad:false, stack:true, t:`Dużo produktów z grupy „${g}” naraz: ${sig.map(x=>x.label).join(", ")} – razem ok. ${Math.round(sum*100)}% pojedynczego limitu`});
   });
   return issues;
 }
@@ -180,15 +182,29 @@ function macroHTML(n){
 const V = document.getElementById("view");
 function setHeader(t, sub){ document.getElementById("title").textContent=t; document.getElementById("subtitle").textContent=sub||""; }
 function toast(t){ const el=document.createElement("div"); el.className="toast"; el.textContent=t; document.body.appendChild(el); setTimeout(()=>el.remove(),2200); }
+// --- przycisk „Wstecz” w Androidzie: zamyka okno albo wraca do Planera zamiast wychodzić z aplikacji ---
+let ignorePop=false, pendingPush=false;
+function pushNav(state){ if(ignorePop) { pendingPush=state; return; } history.pushState(state,""); }
+function popNav(){ ignorePop=true; history.back(); }
+window.addEventListener("popstate",()=>{
+  if(ignorePop){ ignorePop=false; if(pendingPush){ const st=pendingPush; pendingPush=false; history.pushState(st,""); } return; }
+  if(document.querySelector(".sheet-bg")){ removeSheets(); return; }
+  if(UI.tab!=="plan"){ UI.tab="plan"; render(); window.scrollTo(0,0); }
+});
+function removeSheets(){ document.querySelectorAll(".sheet-bg").forEach(x=>x.remove()); document.body.style.overflow=""; }
 function openSheet(html, onMount){
+  const wasOpen=!!document.querySelector(".sheet-bg");
+  removeSheets();
   const bg=document.createElement("div"); bg.className="sheet-bg";
-  bg.innerHTML=`<div class="sheet"><div class="grip"></div>${html}</div>`;
+  bg.innerHTML=`<div class="sheet"><div class="sheet-top"><div class="grip"></div><button class="icon sheet-x" aria-label="Zamknij">✕</button></div>${html}</div>`;
   bg.addEventListener("click",e=>{ if(e.target===bg) closeSheet(); });
+  bg.querySelector(".sheet-x").onclick=()=>closeSheet();
+  if(!wasOpen && (ignorePop || !(history.state&&history.state.sheet))) pushNav({sheet:1});
   document.body.appendChild(bg); document.body.style.overflow="hidden";
   if(onMount) onMount(bg.querySelector(".sheet"));
   return bg;
 }
-function closeSheet(){ document.querySelectorAll(".sheet-bg").forEach(x=>x.remove()); document.body.style.overflow=""; }
+function closeSheet(){ const had=!!document.querySelector(".sheet-bg"); removeSheets(); if(had && history.state&&history.state.sheet) popNav(); }
 function confirmDlg(msg, onYes){
   openSheet(`<h2>${esc(msg)}</h2><div class="row" style="gap:6px;margin-top:10px"><button class="btn ghost grow" id="cn">Anuluj</button><button class="btn danger grow" id="cy">Tak</button></div>`, el=>{
     el.querySelector("#cn").onclick=()=>closeSheet(); el.querySelector("#cy").onclick=()=>{ closeSheet(); onYes(); }; });
@@ -209,7 +225,10 @@ const ICONS = {
 const TABS=[["plan","Planer"],["recipes","Przepisy"],["products","Produkty"],["shop","Zakupy"],["more","Więcej"]];
 function renderTabs(){
   document.getElementById("tabs").innerHTML = TABS.map(([k,l])=>`<button data-tab="${k}" class="${UI.tab===k?"on":""}">${ICONS[k]}${l}</button>`).join("");
-  document.querySelectorAll("#tabs button").forEach(b=>b.onclick=()=>{UI.tab=b.dataset.tab; render(); window.scrollTo(0,0);});
+  document.querySelectorAll("#tabs button").forEach(b=>b.onclick=()=>{ const t=b.dataset.tab; if(t===UI.tab) return;
+    const inTab=history.state&&history.state.tab;
+    if(t==="plan"){ if(inTab) popNav(); } else if(!inTab) pushNav({tab:1});
+    UI.tab=t; render(); window.scrollTo(0,0);});
 }
 function render(){ renderTabs(); ({plan:renderPlan,recipes:renderRecipes,products:renderProducts,shop:renderShop,more:renderMore})[UI.tab](); }
 
@@ -246,7 +265,7 @@ function renderPlan(){
   html+=`<div class="card totals"><div class="row"><b class="grow">${DAYS_FULL[UI.day]}</b>${pillDay(all)}</div>${macroHTML(dayN)}</div>`;
   html+=slots;
   html+=`<div class="row" style="gap:6px;flex-wrap:wrap"><button class="btn ghost" id="copyPrev">Kopiuj poprzedni dzień</button><button class="btn ghost" id="clearDay">Wyczyść dzień</button></div>
-  <p class="small muted">Ostrzeżenia liczone są na posiłek. „Dużo … naraz” pojawia się, gdy produkty z tej samej grupy FODMAP razem dają ponad 2 pojedyncze limity. To tylko orientacja: według Monash kilka porcji low w jednym posiłku zwykle jest w porządku.</p>`;
+  <p class="small muted">Ostrzeżenia liczone są na posiłek. „Dużo produktów z grupy … naraz” pojawia się, gdy produkty z tej samej grupy FODMAP razem dają ponad 2 pojedyncze limity. To tylko orientacja: według Monash kilka porcji low w jednym posiłku zwykle jest w porządku.</p>`;
   V.innerHTML=html;
   V.querySelector("#wprev").onclick=()=>{UI.week--;render();};
   V.querySelector("#wnext").onclick=()=>{UI.week++;render();};
@@ -498,6 +517,7 @@ function renderMore(){
   V.querySelector("#clr").onclick=()=>confirmDlg("Usunąć cały plan posiłków i listy zakupów? Oceny produktów i własne przepisy zostaną.",()=>{ S.plan={}; S.shop={}; save(); render(); });
 }
 
+document.addEventListener("keydown",e=>{ if(e.key==="Escape" && document.querySelector(".sheet-bg")) closeSheet(); });
 render();
 if("serviceWorker" in navigator && location.protocol==="https:"){ try{ navigator.serviceWorker.register("sw.js").catch(()=>{}); }catch(e){} }
 </script>
