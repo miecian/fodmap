@@ -232,6 +232,28 @@ function renderTabs(){
 }
 function render(){ renderTabs(); ({plan:renderPlan,recipes:renderRecipes,products:renderProducts,shop:renderShop,more:renderMore})[UI.tab](); }
 
+
+// ---------- kopia zapasowa ----------
+function backupAgo(){ const d=Math.floor((Date.now()-S.lastBackup)/86400000); return d<=0?"dziś":d===1?"wczoraj":d+" dni temu"; }
+async function doBackup(){
+  const name=`fodmap-kopia-${iso(new Date())}.json`;
+  const data=Object.assign({},S); delete data.lastBackup;
+  const file=new File([JSON.stringify(data,null,1)],name,{type:"application/json"});
+  const done=()=>{ S.lastBackup=Date.now(); save(); render(); };
+  try{
+    if(navigator.canShare && navigator.canShare({files:[file]})){ await navigator.share({files:[file],title:name}); done(); toast("Kopia przekazana – sprawdź, czy zapisała się na Dysku"); return; }
+  }catch(e){ if(e && e.name==="AbortError") return; }
+  try{ const a=document.createElement("a"); a.href=URL.createObjectURL(file); a.download=name; document.body.appendChild(a); a.click(); a.remove(); done(); toast("Plik pobrany – przenieś go na Dysk Google"); }
+  catch(e){ toast("Nie udało się zapisać kopii"); }
+}
+function backupBanner(){
+  const hasData=Object.values(S.plan).some(d=>Object.values(d).some(a=>a&&a.length)) || S.customRecipes.length || Object.keys(S.overrides).length;
+  if(!hasData) return "";
+  const days=S.lastBackup?(Date.now()-S.lastBackup)/86400000:999;
+  if(days<7) return "";
+  return `<div class="warn" style="margin:0 0 10px;display:flex;align-items:center;gap:8px"><span class="grow">${S.lastBackup?"Ostatnia kopia "+backupAgo()+".":"Nie masz jeszcze kopii danych."}</span><button class="btn" id="bk" style="padding:6px 12px">Zrób kopię</button></div>`;
+}
+
 // ---------- PLANER ----------
 function renderPlan(){
   const dates=weekDates(UI.week); const todayIso=iso(new Date());
@@ -240,7 +262,7 @@ function renderPlan(){
   const f=d=>d.getDate()+"."+String(d.getMonth()+1).padStart(2,"0");
   setHeader("Planer", `Tydzień ${f(dates[0])} – ${f(dates[6])}`);
   let all=[]; let dayN={kcal:0,b:0,t:0,w:0,f:0,complete:true};
-  let html=`<div class="row" style="margin-bottom:8px"><button class="icon" id="wprev">‹ poprzedni</button><div class="grow"></div><button class="icon" id="wnow">dziś</button><div class="grow"></div><button class="icon" id="wnext">następny ›</button></div>
+  let html=backupBanner()+`<div class="row" style="margin-bottom:8px"><button class="icon" id="wprev">‹ poprzedni</button><div class="grow"></div><button class="icon" id="wnow">dziś</button><div class="grow"></div><button class="icon" id="wnext">następny ›</button></div>
   <div class="daybar">${dates.map((d,i)=>`<button data-d="${i}" class="${i===UI.day?"on":""} ${iso(d)===todayIso?"today":""}">${DAYS[i]}<b>${d.getDate()}</b></button>`).join("")}</div>`;
   let slots="";
   MEALS.forEach(m=>{
@@ -267,6 +289,7 @@ function renderPlan(){
   html+=`<div class="row" style="gap:6px;flex-wrap:wrap"><button class="btn ghost" id="copyPrev">Kopiuj poprzedni dzień</button><button class="btn ghost" id="clearDay">Wyczyść dzień</button></div>
   <p class="small muted">Ostrzeżenia liczone są na posiłek. „Dużo produktów z grupy … naraz” pojawia się, gdy produkty z tej samej grupy FODMAP razem dają ponad 2 pojedyncze limity. To tylko orientacja: według Monash kilka porcji low w jednym posiłku zwykle jest w porządku.</p>`;
   V.innerHTML=html;
+  const bk=V.querySelector("#bk"); if(bk) bk.onclick=()=>doBackup();
   V.querySelector("#wprev").onclick=()=>{UI.week--;render();};
   V.querySelector("#wnext").onclick=()=>{UI.week++;render();};
   V.querySelector("#wnow").onclick=()=>{UI.week=0;UI.day=null;render();};
@@ -505,15 +528,19 @@ function renderShop(){
 function renderMore(){
   setHeader("Więcej","Kopia zapasowa i informacje");
   const nPlan=Object.values(S.plan).reduce((s,d)=>s+Object.values(d).reduce((a,b)=>a+(b?b.length:0),0),0);
-  V.innerHTML=`<div class="card"><b>Kopia zapasowa</b><p class="small muted">Dane (plan, własne produkty i przepisy, Twoje oceny) są tylko w tym telefonie. Zrób kopię przed zmianą telefonu albo czyszczeniem danych przeglądarki.</p>
-    <div class="row" style="gap:6px"><button class="btn" id="exp">Eksportuj plik</button><button class="btn ghost" id="imp">Importuj plik</button></div><input type="file" id="impf" accept="application/json,.json" style="display:none"></div>
+  V.innerHTML=`<div class="card"><b>Kopia zapasowa</b><p class="small muted">Dane (plan, własne produkty i przepisy, Twoje oceny) są tylko w tym urządzeniu. Zapisz kopię na Dysku Google: po kliknięciu wybierz „Dysk” i folder.</p>
+    <div class="small" style="margin-bottom:8px">Ostatnia kopia: <b>${S.lastBackup?backupAgo():"jeszcze nie było"}</b></div>
+    <button class="btn" id="exp" style="width:100%">Zapisz kopię (Dysk Google)</button>
+    <div style="height:6px"></div><button class="btn ghost" id="imp" style="width:100%">Wczytaj kopię z pliku</button>
+    <p class="small muted">Wczytywanie: wybierz plik <i>fodmap-kopia-….json</i> – na Androidzie w oknie wyboru jest też Dysk Google. Tak przeniesiesz dane na inne urządzenie.</p>
+    <input type="file" id="impf" accept="application/json,.json" style="display:none"></div>
    <div class="card"><b>Twoje dane</b><dl class="kv small" style="margin-top:6px"><dt>Posiłków w planie</dt><dd>${nPlan}</dd><dt>Moje oceny produktów</dt><dd>${Object.keys(S.overrides).length}</dd><dt>Własne produkty</dt><dd>${S.customProducts.length}</dd><dt>Własne przepisy</dt><dd>${S.customRecipes.length}</dd><dt>Wersja bazy</dt><dd>${D.version}</dd></dl></div>
    <div class="card small"><b>Legenda</b><p>${pill("Bez FODMAP")} bez limitu · ${pill("Low")} bezpieczne do limitu · ${pill("Medium")} tylko mała porcja · ${pill("High")} unikać</p>
     <p class="muted">Limity są na jeden posiłek. Dane FODMAP pochodzą z publicznych źródeł opartych na Monash University, jadłospisów Twojej dietetyczki i Twoich ocen. Wartości odżywcze: USDA SR27 (przybliżone) oraz dane dietetyczki dla przepisów. Aplikacja nie zastępuje porady dietetyka.</p></div>
    <div class="card"><button class="btn danger" id="clr" style="width:100%">Wyczyść plan i listy zakupów</button></div>`;
-  V.querySelector("#exp").onclick=()=>{ const blob=new Blob([JSON.stringify(S,null,1)],{type:"application/json"}); const a=document.createElement("a"); a.href=URL.createObjectURL(blob); a.download=`fodmap-kopia-${iso(new Date())}.json`; document.body.appendChild(a); a.click(); a.remove(); };
+  V.querySelector("#exp").onclick=()=>doBackup();
   V.querySelector("#imp").onclick=()=>V.querySelector("#impf").click();
-  V.querySelector("#impf").onchange=e=>{ const f=e.target.files[0]; if(!f) return; const rd=new FileReader(); rd.onload=()=>{ try{ const o=JSON.parse(rd.result); if(!o.plan) throw 0; confirmDlg("Zastąpić obecne dane danymi z pliku?",()=>{ S=Object.assign({overrides:{},customProducts:[],customRecipes:[],plan:{},shop:{}},o); invalidate(); save(); render(); toast("Zaimportowano"); }); }catch(err){ toast("To nie jest plik kopii tej aplikacji"); } }; rd.readAsText(f); };
+  V.querySelector("#impf").onchange=e=>{ const f=e.target.files[0]; if(!f) return; const rd=new FileReader(); rd.onload=()=>{ try{ const o=JSON.parse(rd.result); if(!o.plan) throw 0; confirmDlg("Zastąpić obecne dane danymi z pliku?",()=>{ S=Object.assign({overrides:{},customProducts:[],customRecipes:[],plan:{},shop:{}},o,{lastBackup:Date.now()}); invalidate(); save(); render(); toast("Zaimportowano"); }); }catch(err){ toast("To nie jest plik kopii tej aplikacji"); } }; rd.readAsText(f); };
   V.querySelector("#clr").onclick=()=>confirmDlg("Usunąć cały plan posiłków i listy zakupów? Oceny produktów i własne przepisy zostaną.",()=>{ S.plan={}; S.shop={}; save(); render(); });
 }
 
