@@ -81,6 +81,7 @@ label.f{display:block;font-size:13px;color:var(--muted);margin:10px 0 4px}
 .check.done .grow{text-decoration:line-through;color:var(--muted)}
 h2.sec{font-size:13px;text-transform:uppercase;letter-spacing:.06em;color:var(--muted);margin:16px 4px 6px}
 .empty{color:var(--muted);text-align:center;padding:24px 8px}
+a{color:var(--brand)}
 .toast{position:fixed;left:50%;bottom:90px;transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:10px 16px;border-radius:10px;z-index:30;font-size:14px}
 </style>
 </head>
@@ -191,7 +192,7 @@ window.addEventListener("popstate",()=>{
   if(document.querySelector(".sheet-bg")){ removeSheets(); return; }
   if(UI.tab!=="plan"){ UI.tab="plan"; render(); window.scrollTo(0,0); }
 });
-function removeSheets(){ document.querySelectorAll(".sheet-bg").forEach(x=>x.remove()); document.body.style.overflow=""; }
+function removeSheets(){ if(typeof scanStop==="function"){ try{ scanStop(); }catch(e){} scanStop=null; } document.querySelectorAll(".sheet-bg").forEach(x=>x.remove()); document.body.style.overflow=""; }
 function openSheet(html, onMount){
   const wasOpen=!!document.querySelector(".sheet-bg");
   removeSheets();
@@ -430,7 +431,7 @@ function renderProducts(){
   setHeader("Produkty", `${ps.length} produktów`);
   const q=UI.pq.toLowerCase().trim();
   let list=ps.filter(p=>(UI.pcat==="Wszystkie"||p.c===UI.pcat)&&(UI.pstat==="Wszystkie"||p.s===UI.pstat)&&p.n.toLowerCase().includes(q));
-  V.innerHTML=`<input id="pq" placeholder="Szukaj produktu…" value="${esc(UI.pq)}" autocomplete="off">
+  V.innerHTML=`<button class="btn" id="scan" style="width:100%;margin-bottom:10px;display:flex;align-items:center;justify-content:center;gap:8px"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.9"><path d="M4 8V6a2 2 0 0 1 2-2h2M16 4h2a2 2 0 0 1 2 2v2M20 16v2a2 2 0 0 1-2 2h-2M8 20H6a2 2 0 0 1-2-2v-2M7 9v6M10 9v6M13 9v6M17 9v6"/></svg>Sprawdź produkt ze sklepu</button><input id="pq" placeholder="Szukaj produktu…" value="${esc(UI.pq)}" autocomplete="off">
    <div class="chips">${["Wszystkie",...STATUS].map(s=>`<button class="chip ${UI.pstat===s?"on":""}" data-s="${s}">${s}</button>`).join("")}</div>
    <div class="chips">${cats.map(c=>`<button class="chip ${UI.pcat===c?"on":""}" data-c="${esc(c)}">${esc(c)}</button>`).join("")}</div>
    <div class="card list">${list.map(p=>`<div class="item" data-n="${esc(p.n)}"><span class="dot" style="background:${SCOL[p.s]}"></span><div class="grow">${esc(p.n)}${p.own?' <span class="small muted">· moja ocena</span>':""}${p.custom?' <span class="small muted">· mój produkt</span>':""}<div class="small muted">${p.low?"do "+fmt(p.low)+" g":esc(p.por||"")}</div></div>${pill(p.s)}</div>`).join("")||'<div class="empty">Brak wyników</div>'}</div>
@@ -440,6 +441,7 @@ function renderProducts(){
   V.querySelectorAll("[data-c]").forEach(b=>b.onclick=()=>{UI.pcat=b.dataset.c; renderProducts();});
   V.querySelectorAll(".item").forEach(it=>it.onclick=()=>showProduct(it.dataset.n));
   V.querySelector("#newP").onclick=()=>editProduct(null);
+  V.querySelector("#scan").onclick=()=>openScanner();
 }
 function showProduct(name){
   const p=prodMap()[name]; const base=D.products.find(x=>x.n===name);
@@ -459,7 +461,7 @@ function showProduct(name){
   });
 }
 function editProduct(p){
-  const isNew=!p; const custom=isNew||p.custom; p=p||{n:"",c:"Inne",s:"Low",low:null,por:"",g:"",u:"",kcal:null,b:null,t:null,w:null,f:null};
+  const isNew=!p||!!p._new; const custom=isNew||p.custom; p=p||{n:"",c:"Inne",s:"Low",low:null,por:"",g:"",u:"",kcal:null,b:null,t:null,w:null,f:null};
   const cats=[...new Set(allProducts().map(x=>x.c))];
   openSheet(`<h2>${isNew?"Własny produkt":esc(p.n)}</h2>
    ${custom?`<label class="f">Nazwa</label><input id="en" value="${esc(p.n)}"><label class="f">Kategoria</label><select id="ec">${cats.map(c=>`<option ${c===p.c?"selected":""}>${esc(c)}</option>`).join("")}</select>`:""}
@@ -478,7 +480,7 @@ function editProduct(p){
       const o={s:st,low:num("#el"),por:el.querySelector("#ep").value,u:el.querySelector("#eu").value,kcal:num("#n_kcal"),b:num("#n_b"),t:num("#n_t"),w:num("#n_w"),f:num("#n_f")};
       if(custom){ o.n=el.querySelector("#en").value.trim(); o.c=el.querySelector("#ec").value; o.g=el.querySelector("#eg").value;
         if(!o.n){ toast("Podaj nazwę"); return; }
-        if(isNew){ if(prodMap()[o.n]){ toast("Taki produkt już jest"); return; } S.customProducts.push(o); }
+        if(isNew){ if(prodMap()[o.n]){ toast("Taki produkt już jest"); return; } if(p.ean) o.ean=p.ean; S.customProducts.push(o); }
         else { const k=S.customProducts.findIndex(x=>x.n===p.n); S.customProducts[k]=Object.assign({},p,o,{n:p.n}); } }
       else S.overrides[p.n]=o;
       invalidate(); save(); closeSheet(); render(); toast("Zapisano"); };
@@ -548,5 +550,6 @@ document.addEventListener("keydown",e=>{ if(e.key==="Escape" && document.querySe
 render();
 if("serviceWorker" in navigator && location.protocol==="https:"){ try{ navigator.serviceWorker.register("sw.js").catch(()=>{}); }catch(e){} }
 </script>
+<script src="scanner.js?v=2026-12-08"></script>
 </body>
 </html>
