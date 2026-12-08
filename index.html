@@ -284,13 +284,13 @@ function renderPlan(){
       <button class="btn ghost" data-act="add" data-m="${m}" style="padding:6px 12px">+ Dodaj</button></div>
       ${rows}${entries.length?issuesHTML(iss):""}</div>`;
   });
-  const dayIss = fodmapCheck(all).filter(i=>i.stack);
-  html+=`<div class="card totals"><div class="row"><b class="grow">${DAYS_FULL[UI.day]}</b>${pillDay(all)}</div>${macroHTML(dayN)}</div>`;
+  html+=`<div class="card totals"><div class="row"><b class="grow">${DAYS_FULL[UI.day]}</b>${pillDay(dp)}</div>${macroHTML(dayN)}</div>`;
   html+=slots;
   html+=`<div class="row" style="gap:6px;flex-wrap:wrap"><button class="btn ghost" id="copyPrev">Kopiuj poprzedni dzień</button><button class="btn ghost" id="clearDay">Wyczyść dzień</button></div>
   <p class="small muted">Ostrzeżenia liczone są na posiłek. „Dużo produktów z grupy … naraz” pojawia się, gdy produkty z tej samej grupy FODMAP razem dają ponad 2 pojedyncze limity. To tylko orientacja: według Monash kilka porcji low w jednym posiłku zwykle jest w porządku.</p>`;
   V.innerHTML=html;
   const bk=V.querySelector("#bk"); if(bk) bk.onclick=()=>doBackup();
+  const dpill=V.querySelector("#dayIss"); if(dpill) dpill.onclick=()=>showDayIssues(dp);
   V.querySelector("#wprev").onclick=()=>{UI.week--;render();};
   V.querySelector("#wnext").onclick=()=>{UI.week++;render();};
   V.querySelector("#wnow").onclick=()=>{UI.week=0;UI.day=null;render();};
@@ -308,8 +308,18 @@ function renderPlan(){
     S.plan[iso(date)]=JSON.parse(JSON.stringify(src)); save(); render(); toast("Skopiowano"); };
 }
 function uwag(n){ const m10=n%10,m100=n%100; return n+" "+(n===1?"uwaga":(m10>=2&&m10<=4&&(m100<12||m100>14))?"uwagi":"uwag"); }
-function pillDay(items){ const iss=fodmapCheck(items); const bad=iss.filter(i=>i.bad).length;
-  if(!items.length) return ""; return bad?`<span class="pill s-high">${uwag(iss.length)}</span>`: iss.length?`<span class="pill s-med">${uwag(iss.length)}</span>`:`<span class="pill s-none">w limitach</span>`; }
+// Limity FODMAP dotyczą jednego posiłku, więc uwagi dnia to suma uwag z poszczególnych posiłków (nie sumujemy produktów z całego dnia).
+function dayIssues(dp){ return MEALS.map(m=>{ const items=(dp[m]||[]).flatMap(e=>entryItems(e)); return {m, n:(dp[m]||[]).length, iss:fodmapCheck(items)}; }).filter(x=>x.n); }
+function pillDay(dp){ const per=dayIssues(dp); if(!per.length) return "";
+  const iss=per.flatMap(x=>x.iss); const bad=iss.some(i=>i.bad);
+  const cls=bad?"s-high":iss.length?"s-med":"s-none";
+  return `<button class="pill ${cls}" id="dayIss" style="border:0;font:inherit;cursor:pointer">${iss.length?uwag(iss.length)+" ›":"w limitach"}</button>`; }
+function showDayIssues(dp){
+  const per=dayIssues(dp); const withIss=per.filter(x=>x.iss.length);
+  const body = withIss.length ? withIss.map(x=>`<h3 style="margin:14px 0 4px">${esc(x.m)}</h3>${issuesHTML(x.iss)}`).join("")
+    : `<div class="ok">Wszystkie posiłki tego dnia mieszczą się w limitach.</div>`;
+  openSheet(`<h2>Uwagi FODMAP – ${DAYS_FULL[UI.day]}</h2>${body}<p class="small muted" style="margin-top:14px">Czerwone: produkt High albo wyraźnie ponad limit. Żółte: lekko ponad limit albo dużo produktów z jednej grupy w tym samym posiłku. Limity dotyczą jednego posiłku, posiłków z całego dnia nie sumuję.</p>`);
+}
 function editEntry(e){
   const isR=e.type==="r";
   openSheet(`<h2>${isR?"Liczba porcji":"Ilość (g)"}</h2><input id="qv" type="number" inputmode="decimal" step="${isR?0.5:5}" value="${isR?e.servings:e.g}"><div style="height:10px"></div><button class="btn" id="qok" style="width:100%">Zapisz</button>`, sh=>{
